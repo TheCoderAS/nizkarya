@@ -82,6 +82,9 @@ object WidgetData {
     /** Throw the held answer away, because something just moved the data. */
     fun invalidate() {
         held = null
+        // A local change wants to be on screen now, so it does not inherit a
+        // pending request to go and ask the server first.
+        wantServerRead = false
     }
 
     /**
@@ -94,16 +97,22 @@ object WidgetData {
      * that one spends a round trip and brings the rest of the world with it.
      */
     fun requestServerRead() {
-        wantServerRead = true
         invalidate()
+        wantServerRead = true
     }
 
     /**
-     * Signed out is a state a widget has to draw, not a crash. It is also the
-     * state right after an install, which is when someone is most likely to be
-     * looking at the thing.
+     * Everything a widget draws, and never an exception.
+     *
+     * provideGlance throwing is not a quiet failure: Glance catches it and
+     * replaces the whole widget with its own error card. Signed out is a state
+     * worth drawing, a crash is not, so every way this can fail ends at the
+     * same place.
      */
-    suspend fun load(): WidgetSnapshot = lock.withLock {
+    suspend fun load(): WidgetSnapshot =
+        runCatching { resolve() }.getOrElse { WidgetSnapshot.SignedOut }
+
+    private suspend fun resolve(): WidgetSnapshot = lock.withLock {
         val now = SystemClock.elapsedRealtime()
         val reusable = held
         if (reusable != null && now - heldAt < REUSE_WINDOW_MS) return@withLock reusable
@@ -114,7 +123,12 @@ object WidgetData {
     }
 
     private suspend fun read(): WidgetSnapshot {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return WidgetSnapshot.SignedOut
+        // Firebase is reached through getInstance rather than held, and that
+        // call throws outright when the default app has not been initialised.
+        // It sat outside the catch below, so a widget drawn in a process where
+        // Firebase was not up yet took the whole composition down with it.
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            ?: return WidgetSnapshot.SignedOut
         return runCatching { build(uid) }.getOrElse { WidgetSnapshot.SignedOut }
     }
 
