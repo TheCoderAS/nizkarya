@@ -11,12 +11,25 @@ val appVersionName = (project.findProperty("nizkarya.versionName") as String?) ?
 
 android {
     namespace = "com.nizkarya.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.nizkarya.app"
         minSdk = 26
-        targetSdk = 34
+        // Play requires 36 for anything submitted since August 2026. It is a
+        // statement that the app has been tested against Android 16's
+        // behaviour changes, not a floor: minSdk above is what decides which
+        // phones can install this, and that has not moved.
+        //
+        // The one that matters here is edge-to-edge, which 35 began enforcing
+        // and 36 removed the opt-out for. MainActivity already calls
+        // enableEdgeToEdge, the shell's Scaffold passes its top inset down,
+        // and every screen and sheet that reaches the bottom of the window
+        // applies navigationBarsPadding, so there should be nothing left
+        // drawing under a system bar. "Should" is doing real work in that
+        // sentence: it wants looking at on a device with gesture navigation
+        // and again with three-button.
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
     }
